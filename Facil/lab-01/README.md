@@ -13,7 +13,35 @@ Una vez obtenido el acceso al sistema, el laboratorio introduce una **capability
 
 Obtener acceso al sistema mediante **fuerza bruta sobre SSH** y posteriormente escalar privilegios a root para leer la flag en `/root/flag.txt`.
 
-Cuando la tengas dentro del contenedor, verifica el lab con `warlabs check lab-01` (o el botón **Verificar flag** de la GUI).
+### Puesta en marcha
+
+Necesitas Docker en funcionamiento y acceso a su demonio. Desde la raíz de WarLabs:
+
+```bash
+python3 warlabs_cli.py start lab-01
+```
+
+También puedes seleccionarlo en la interfaz gráfica y pulsar **Lanzar**. El laboratorio publica HTTP en el puerto **80** y SSH en el **22** del equipo anfitrión. Abre `http://localhost` si trabajas en ese equipo; desde otro, utiliza la dirección que muestra WarLabs.
+
+Estos puertos también los usan otros laboratorios: detén el anterior antes de iniciar este. Los servicios son intencionadamente vulnerables y se publican en las interfaces de red; úsalos únicamente en una red de confianza o aislada.
+
+### Entregar la flag
+
+Cuando encuentres la flag, pulsa **Entregar flag** en la interfaz gráfica o ejecuta desde tu equipo:
+
+```bash
+python3 warlabs_cli.py solve lab-01
+```
+
+Introduce la flag cuando se solicite. El progreso queda guardado localmente. `check` es una herramienta de diagnóstico: comprueba el contenedor, pero no registra que hayas resuelto el reto.
+
+### Detener el laboratorio
+
+```bash
+python3 warlabs_cli.py stop lab-01
+```
+
+También puedes pulsar **Detener** en la interfaz gráfica. Esto elimina el contenedor; no borra el progreso guardado.
 
 ### Aprendizajes
 

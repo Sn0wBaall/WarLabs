@@ -2,7 +2,7 @@ FROM ubuntu:22.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-RUN apt update && apt install -y apache2 php libapache2-mod-php nano vim net-tools sudo && \
+RUN apt update && apt install -y apache2 php libapache2-mod-php nano clang gcc vim wget curl python3 net-tools sudo && \
     rm -rf /var/lib/apt/lists/*
 
 RUN rm -rf /var/www/*

@@ -677,12 +677,14 @@ def test_el_completado_no_reventa_al_montar_el_repl(monkeypatch):
     cli._setup_readline(core.discover_labs())     # no debe lanzar AttributeError
 
     # El completer decide entre labs y comandos según lo que hay en la línea.
-    monkeypatch.setattr("readline.get_line_buffer", lambda: "lab-0", raising=False)
+    monkeypatch.setattr("readline.get_line_buffer", lambda: "start lab-0", raising=False)
+    monkeypatch.setattr("readline.get_begidx", lambda: 6, raising=False)
     completer = cli._completer(core.discover_labs())
     assert completer("lab-0", 0) == "lab-01"
     assert completer("lab-0", 9) is None           # se agota la lista
 
     monkeypatch.setattr("readline.get_line_buffer", lambda: "", raising=False)
+    monkeypatch.setattr("readline.get_begidx", lambda: 0, raising=False)
     assert cli._completer([])("fl", 0) == "flag"  # sin argumentos, comandos
 
 
@@ -692,6 +694,34 @@ def test_el_autocompletado_incluye_los_comandos_nuevos():
     assert completer("ch", 0) == "check"
     assert completer("so", 0) == "solve"
     assert completer("prog", 0) == "progress"
+
+
+def test_info_json_no_imprime_avisos(monkeypatch, capsys):
+    import json
+
+    lab = core.discover_labs()[0]
+    monkeypatch.setattr(lab, "warnings", lambda: ["aviso de prueba"])
+    monkeypatch.setattr(cli, "discover_labs", lambda: [lab])
+    monkeypatch.setattr(cli, "container_status", lambda lab: "stopped")
+    assert cli.cmd_info(SimpleNamespace(lab=lab.name, json=True)) == cli.EXIT_OK
+    assert json.loads(capsys.readouterr().out)["name"] == lab.name
+
+
+def test_stop_all_devuelve_error_si_falla_docker(monkeypatch):
+    lab = core.discover_labs()[0]
+    monkeypatch.setattr(cli, "discover_labs", lambda: [lab])
+    monkeypatch.setattr(cli, "snapshot", lambda force=False: {})
+    monkeypatch.setattr(cli, "snapshot_error", lambda: "sin conexión")
+    assert cli.cmd_stop(SimpleNamespace(all=True, force=True, lab=None)) == cli.EXIT_ERR
+
+
+def test_logs_sin_docker_no_lanza_excepcion(monkeypatch):
+    lab = core.discover_labs()[0]
+    monkeypatch.setattr(cli, "discover_labs", lambda: [lab])
+    def fail(*args, **kwargs):
+        raise FileNotFoundError("docker")
+    monkeypatch.setattr(cli.subprocess, "run", fail)
+    assert cli.cmd_logs(SimpleNamespace(lab=lab.name, follow=False, tail=0)) == cli.EXIT_ERR
 
 
 # ── utils ─────────────────────────────────────────────────────────────────────

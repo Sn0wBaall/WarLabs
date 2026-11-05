@@ -3,7 +3,7 @@ FROM debian:bookworm-slim
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt update && \
-    apt install -y apache2 php libapache2-mod-php openssh-server sudo nano vim neovim && \
+    apt install -y apache2 php libapache2-mod-php openssh-server sudo curl wget nano vim neovim cron procps && \
     rm -rf /var/lib/apt/lists/*
 
 # Sin el módulo, Apache sirve los .php como texto plano: el include() del LFI

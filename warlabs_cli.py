@@ -75,7 +75,7 @@ class C:
     BOLD    = "\033[1m"
     GREEN   = "\033[38;2;63;185;80m"
     CYAN    = "\033[38;2;121;192;255m"
-    PURPLE  = "\033[188;140;255m"
+    PURPLE  = "\033[38;2;188;140;255m"
     YELLOW  = "\033[38;2;227;179;65m"
     RED     = "\033[38;2;248;81;73m"
     MUTED   = "\033[38;2;139;148;158m"
@@ -137,7 +137,7 @@ def print_warn(msg, to_stderr: bool = False):
 def print_raw(msg):
     """Línea literal (salida de docker), sin interpretación de markup."""
     if RICH:
-        console.print(Text(rich_escape(msg)), style="dim", highlight=False)
+        console.print(Text(msg), style="dim", highlight=False)
     else:
         print(c(msg, C.MUTED))
 
@@ -453,8 +453,6 @@ def cmd_info(args) -> int:
 
     status = container_status(lab)
     dot, _ = status_dot(status)
-    show_warnings(lab)
-
     if getattr(args, "json", False):
         print(json.dumps({
             "name": lab.name,
@@ -473,6 +471,7 @@ def cmd_info(args) -> int:
         }, ensure_ascii=False, indent=2))
         return EXIT_OK
 
+    show_warnings(lab)
     if RICH:
         header = Text()
         header.append(f"  {lab.name}", style="bold cyan")
@@ -526,6 +525,9 @@ def cmd_stop(args) -> int:
 
     if getattr(args, "all", False):
         snap = snapshot(force=True)
+        if snapshot_error():
+            print_err(f"No se pudo consultar Docker: {snapshot_error()}")
+            return EXIT_ERR
         targets = [l for l in labs if container_status(l, snap) == "running"]
         if not targets:
             print_warn("No hay laboratorios en ejecución.")
@@ -535,11 +537,13 @@ def cmd_stop(args) -> int:
         ):
             print_info("Operación cancelada.")
             return EXIT_OK
+        failed = False
         for lab in targets:
             print_info(f"Deteniendo {lab.name}...")
             ok, error = stop_container(lab)
             (print_ok if ok else print_err)(f"'{lab.name}' detenido." if ok else error)
-        return EXIT_OK
+            failed |= not ok
+        return EXIT_ERR if failed else EXIT_OK
 
     if not args.lab:
         print_err("Especifica un laboratorio o usa --all para detener todos.")
@@ -549,7 +553,11 @@ def cmd_stop(args) -> int:
     if lab is None:
         return EXIT_ERR
 
-    if container_status(lab) != "running":
+    status = container_status(lab)
+    if status == "unknown":
+        print_err(f"No se pudo consultar Docker: {snapshot_error()}")
+        return EXIT_ERR
+    if status != "running":
         print_warn(f"El laboratorio '{lab.name}' no está en ejecución.")
         return EXIT_OK
 
@@ -578,7 +586,10 @@ def cmd_restart(args) -> int:
 
     print_info(f"Reiniciando {lab.name}...")
     if container_status(lab) == "running":
-        remove_container(lab.name)
+        ok, error = stop_container(lab)
+        if not ok:
+            print_err(error)
+            return EXIT_ERR
         print_ok("Contenedor detenido.")
     return launch_lab(lab, args.verbose)
 
@@ -641,11 +652,14 @@ def cmd_logs(args) -> int:
         return EXIT_ERR
 
     follow = ["-f"] if args.follow else []
-    tail = ["--tail", str(args.tail)] if args.tail else []
+    tail = ["--tail", str(args.tail)] if args.tail is not None else []
     try:
         return subprocess.run(["docker", "logs"] + follow + tail + [lab.name]).returncode
     except KeyboardInterrupt:
         return EXIT_OK
+    except OSError as exc:
+        print_err(f"No se pudo ejecutar Docker: {exc}")
+        return EXIT_ERR
 
 
 def cmd_shell(args) -> int:
@@ -1059,10 +1073,9 @@ def _completer(labs: list[Lab]):
         "watch w", "clear cls", "help h ?", "exit quit q",
     )).split()
     names = [lab.name for lab in labs]
-    prev = readline.get_line_buffer().split()
-
     def complete(text: str, state: int):
-        options = names if len(prev) == 1 else commands
+        before = readline.get_line_buffer()[:readline.get_begidx()].split()
+        options = names if before else commands
         matches = [o for o in options if o.startswith(text)]
         return matches[state] if state < len(matches) else None
 
@@ -1086,7 +1099,7 @@ def interactive_mode() -> int:
     _setup_readline(labs)
     print_info(f"Se encontraron {len(labs)} laboratorios en {Path(__file__).resolve().parent}\n")
 
-    prompt = f"{c('warlabs', C.GREEN)}{c('>', C.MUTED)} "
+    prompt = f"{c('warlabs', C.CYAN)}{c('>', C.MUTED)} "
 
     while True:
         try:

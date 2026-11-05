@@ -8,7 +8,9 @@ La lógica de labs y Docker vive en warlabs_core.py, compartida con la CLI.
 
 from __future__ import annotations
 
+import argparse
 import re
+import queue
 import sys
 import threading
 import time
@@ -38,6 +40,7 @@ from warlabs_core import (  # noqa: E402
     start_container,
     stop_container,
     strip_md,
+    submit_flag,
 )
 
 # ── Constantes ────────────────────────────────────────────────────────────────
@@ -290,8 +293,9 @@ class LabCard(ctk.CTkFrame):
 # ── Ventana principal ─────────────────────────────────────────────────────────
 
 class WarLabsApp(ctk.CTk):
-    def __init__(self):
+    def __init__(self, debug: bool = False):
         super().__init__()
+        self.debug = debug
         self.title("WarLabs")
         self.geometry("1120x720")
         self.minsize(920, 620)
@@ -306,10 +310,12 @@ class WarLabsApp(ctk.CTk):
         self._log_lock = threading.Lock()
         self._log_pending: list[tuple[str, str, str | None]] = []
         self._log_scheduled = False
+        self._ui_queue = queue.Queue()
 
         self._build_layout()
         self._populate_labs()
         self._start_status_loop()
+        self.after(40, self._drain_ui_queue)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     # ── Layout ────────────────────────────────────────────────────────────────
@@ -669,11 +675,19 @@ class WarLabsApp(ctk.CTk):
         self.btn_restart = self._action_button(
             btn_frame, "⟳  Reiniciar", COLORS["cyan"], COLORS["surface2"],
             COLORS["border"], lambda: self._restart_lab(lab), width=120)
-        self.btn_check = self._action_button(
-            btn_frame, "⚑  Verificar flag", COLORS["yellow"], COLORS["surface2"],
-            COLORS["border"], lambda: self._check_flag(lab), width=140)
+        self.btn_check = None
+        if self.debug:
+            self.btn_check = self._action_button(
+                btn_frame, "⚑  Verificar flag", COLORS["yellow"], COLORS["surface2"],
+                COLORS["border"], lambda: self._check_flag(lab), width=140)
+        self.btn_submit = self._action_button(
+            btn_frame, "✓  Entregar flag", COLORS["green"], COLORS["surface2"],
+            COLORS["border"], lambda: self._submit_flag(lab), width=140)
 
-        for btn in (self.btn_launch, self.btn_stop, self.btn_restart, self.btn_check):
+        buttons = [self.btn_launch, self.btn_stop, self.btn_restart, self.btn_submit]
+        if self.btn_check is not None:
+            buttons.append(self.btn_check)
+        for btn in buttons:
             btn.pack(side="left", padx=(0, 8))
 
         self.flag_result = ctk.CTkLabel(
@@ -700,14 +714,18 @@ class WarLabsApp(ctk.CTk):
         self.btn_launch.configure(state="disabled" if (running or busy) else "normal")
         self.btn_stop.configure(state="disabled" if (not running or busy) else "normal")
         self.btn_restart.configure(state="disabled" if busy else "normal")
-        self.btn_check.configure(state="disabled" if (busy or not lab.flag) else "normal")
+        if self.btn_check is not None:
+            self.btn_check.configure(state="disabled" if (busy or not lab.flag) else "normal")
+        self.btn_submit.configure(state="disabled" if (busy or not lab.flag) else "normal")
 
     # ── Poblar / filtrar labs ────────────────────────────────────────────────
 
     def _populate_labs(self):
+        selected_name = self.selected_card.lab.name if self.selected_card else None
         for w in self.lab_scroll.winfo_children():
             w.destroy()
         self.cards.clear()
+        self.selected_card = None
 
         query = self.search_var.get().strip().lower()
         nivel = self.nivel_var.get()
@@ -731,6 +749,9 @@ class WarLabsApp(ctk.CTk):
             card = LabCard(self.lab_scroll, lab, on_select=self._select_card)
             card.pack(fill="x", padx=4, pady=4)
             self.cards.append(card)
+            if lab.name == selected_name:
+                self.selected_card = card
+                card.set_selected(True)
 
         # Un solo `docker ps -a` para todas las tarjetas (antes era uno por lab,
         # y además se repetía en el hilo principal: por eso se colgaba al teclear).
@@ -758,7 +779,8 @@ class WarLabsApp(ctk.CTk):
             self.global_status.configure(text_color=COLORS["yellow"])
         else:
             self.global_status.configure(
-                text=f"{len(self.cards)} labs  •  {len(running)} {activo}")
+                text=f"{len(self.cards)} labs  •  {len(running)} {activo}",
+                text_color=COLORS["muted"])
         self.btn_stop_all.configure(state="normal" if running else "disabled")
 
     def _on_search_change(self, *_):
@@ -784,13 +806,27 @@ class WarLabsApp(ctk.CTk):
 
     # ── Acciones Docker ───────────────────────────────────────────────────────
 
+    def _start_worker(self, action, lab):
+        def run():
+            try:
+                action(lab)
+            except Exception as exc:
+                self._log(f"[!] Error en {lab.name}: {exc}", error=True)
+                self._ui_queue.put(lambda: self._recover_action(lab))
+        threading.Thread(target=run, daemon=True).start()
+
+    def _recover_action(self, lab):
+        self._busy.discard(lab.name)
+        if self.selected_card and self.selected_card.lab.name == lab.name:
+            self._update_buttons(lab, "unknown")
+
     def _launch_lab(self, lab: Lab):
         if lab.name in self._busy:
             return
         self._busy.add(lab.name)
         self._update_buttons(lab, container_status(lab))
         self._log(f"\n[+] Lanzando {lab.name}...")
-        threading.Thread(target=self._run_launch, args=(lab,), daemon=True).start()
+        self._start_worker(self._run_launch, lab)
 
     def _run_launch(self, lab: Lab):
         for warning in lab.warnings():
@@ -828,7 +864,7 @@ class WarLabsApp(ctk.CTk):
             self._log(f"[+] Laboratorio {lab.name} en ejecución.", tag="ok")
             for endpoint in lab.endpoints():
                 self._log(f"    → {endpoint.text}", tag="ok")
-            self.after(0, lambda: self.tabs.set("  Terminal  "))
+            self._ui_queue.put(lambda: self.tabs.set("  Terminal  "))
 
         self._finish_action(lab)
 
@@ -838,12 +874,16 @@ class WarLabsApp(ctk.CTk):
         self._busy.add(lab.name)
         self._update_buttons(lab, container_status(lab))
         self._log(f"\n[~] Reiniciando {lab.name}...")
-        threading.Thread(target=self._run_restart, args=(lab,), daemon=True).start()
+        self._start_worker(self._run_restart, lab)
 
     def _run_restart(self, lab: Lab):
         if container_status(lab) == "running":
             ok, error = stop_container(lab)
-            self._log("[+] Contenedor anterior detenido." if ok else f"[!] {error}")
+            if not ok:
+                self._log(f"[!] {error}", error=True)
+                self._finish_action(lab)
+                return
+            self._log("[+] Contenedor anterior detenido.")
         self._run_launch(lab)
 
     def _confirm_stop(self, lab: Lab):
@@ -851,8 +891,8 @@ class WarLabsApp(ctk.CTk):
             parent=self,
             title="Detener laboratorio",
             message=f"¿Seguro que quieres detener\ny eliminar '{lab.name}'?\n\n"
-                    f"This acción no se puede deshacer.",
-            on_confirm=lambda: self._stop_lab(lab),
+                    f"Esta acción no se puede deshacer.",
+            on_confirm=lambda: self._stop_lab(lab, confirm=False),
         )
 
     def _confirm_stop_all(self):
@@ -910,7 +950,7 @@ class WarLabsApp(ctk.CTk):
         self._busy.add(lab.name)
         self._update_buttons(lab, "running")
         self._log(f"\n[~] Deteniendo {lab.name}...")
-        threading.Thread(target=self._run_stop, args=(lab,), daemon=True).start()
+        self._start_worker(self._run_stop, lab)
 
     def _run_stop(self, lab: Lab):
         ok, error = stop_container(lab)
@@ -925,7 +965,28 @@ class WarLabsApp(ctk.CTk):
             return
         self._busy.add(lab.name)
         self._update_buttons(lab, container_status(lab))
-        threading.Thread(target=self._run_check, args=(lab,), daemon=True).start()
+        self._start_worker(self._run_check, lab)
+
+    def _submit_flag(self, lab: Lab):
+        dialog = ctk.CTkInputDialog(title="Entregar flag",
+                                    text=f"Introduce la flag de {lab.name}:")
+        answer = dialog.get_input()
+        if answer is None:
+            return
+        result = submit_flag(lab, answer)
+        if result.accepted and result.saved:
+            message = "¡Flag correcta! Progreso guardado."
+            self._log(f"[✓] {lab.name}: {message}", tag="ok")
+            self._populate_labs()
+        elif result.accepted:
+            message = "Flag correcta, pero no se pudo guardar el progreso."
+            self._log(f"[!] {message}", error=True)
+        else:
+            message = result.detail
+            self._log(f"[!] {message}", error=True)
+        if self.selected_card and self.selected_card.lab.name == lab.name:
+            self.flag_result.configure(text=message,
+                text_color=COLORS["green"] if result.accepted and result.saved else COLORS["yellow"])
 
     def _run_check(self, lab: Lab):
         result = check_flag(lab)
@@ -935,7 +996,9 @@ class WarLabsApp(ctk.CTk):
             self._log(f"[~] {result.detail}")
         self._finish_action(lab)
         # el resumen va también junto a los botones
-        self.after(0, lambda: self._show_flag_result(result))
+        self._ui_queue.put(lambda: self._show_flag_result(result)
+                           if self.selected_card and self.selected_card.lab.name == lab.name
+                           else None)
 
     def _show_flag_result(self, result):
         if not hasattr(self, "flag_result"):
@@ -947,14 +1010,11 @@ class WarLabsApp(ctk.CTk):
 
     def _finish_action(self, lab: Lab):
         """Sale del estado 'ocupado', refresca estado y rehabilita botones."""
-        self._busy.discard(lab.name)
         snap = snapshot(force=True)
-        status = container_status(lab, snap)
-        for card in self.cards:
-            if card.lab.name == lab.name:
-                card.set_status(status)
-        self._update_global_status(snap)
-        self.after(0, lambda: self._update_buttons(lab, status))
+        def apply():
+            self._busy.discard(lab.name)
+            self._apply_statuses(snap)
+        self._ui_queue.put(apply)
 
     # ── README ────────────────────────────────────────────────────────────────
 
@@ -1071,7 +1131,18 @@ class WarLabsApp(ctk.CTk):
                 return
             self._log_scheduled = True
 
-        self.after(40, self._flush_log)
+        self._ui_queue.put(self._flush_log)
+
+    def _drain_ui_queue(self):
+        if self._closing:
+            return
+        while True:
+            try:
+                callback = self._ui_queue.get_nowait()
+            except queue.Empty:
+                break
+            callback()
+        self.after(40, self._drain_ui_queue)
 
     def _flush_log(self):
         with self._log_lock:
@@ -1102,7 +1173,7 @@ class WarLabsApp(ctk.CTk):
             return
         # El worker solo habla con Docker; el toque de Tk ocurre una vez, aquí.
         snap = snapshot(force=True)
-        self.after(0, lambda: self._apply_statuses(snap))
+        self._ui_queue.put(lambda: self._apply_statuses(snap))
 
     def _apply_statuses(self, snap):
         if self._closing:
@@ -1129,7 +1200,6 @@ class WarLabsApp(ctk.CTk):
     # ── Cierre ────────────────────────────────────────────────────────────────
 
     def _on_close(self):
-        self._closing = True
         running = [l for l in self.labs if container_status(l) == "running"]
         if running:
             names = "\n".join(f"· {lab.name}" for lab in running)
@@ -1137,16 +1207,18 @@ class WarLabsApp(ctk.CTk):
                 parent=self,
                 title="Salir con labs activos",
                 message=f"Hay {len(running)} contenedores en marcha:\n\n{names}\n\n"
-                        f"¿Detenerlos y salir, o salir igualmente?",
+                        f"¿Detenerlos y salir? Cancela para volver.",
                 on_confirm=lambda: self._quit_and_stop(running),
                 confirm_text="■  Detener y salir",
             )
             return
+        self._closing = True
         self.destroy()
 
     def _quit_and_stop(self, labs):
+        # El proceso debe permanecer vivo hasta que Docker termine de detenerlos.
         threading.Thread(target=lambda: [stop_container(l) for l in labs],
-                         daemon=True).start()
+                         daemon=False).start()
         self._closing = True
         self.destroy()
 
@@ -1164,8 +1236,12 @@ class WarLabsApp(ctk.CTk):
 
 # ── Entry point ───────────────────────────────────────────────────────────────
 
-def main() -> int:
-    app = WarLabsApp()
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="WarLabs — Gestor de laboratorios")
+    parser.add_argument("--debug", action="store_true",
+                        help="Muestra las herramientas de diagnóstico")
+    args = parser.parse_args(argv)
+    app = WarLabsApp(debug=args.debug)
     problem = docker_problem()
     if problem:
         app._log(f"[!] {problem}", error=True)

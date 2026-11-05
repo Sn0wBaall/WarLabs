@@ -22,6 +22,7 @@ WarLabs es un proyecto enfocado en el desarrollo de laboratorios en **Docker** p
 - [Flags](#flags)
 - [Requisitos](#requisitos)
 - [Instalación](#instalacion)
+  - [Windows con WSL 2](#windows-con-wsl-2)
 - [Uso](#uso)
   - [Interfaz gráfica (GUI)](#interfaz-grafica-gui)
   - [Interfaz de línea de comandos (CLI)](#interfaz-de-linea-de-comandos-cli)
@@ -93,8 +94,9 @@ Van en leetspeak, como las de un CTF: `FLAG{SSH_Br0t3_C4p4b1l1t13s_Pr1v35c}`.
 | `warlabs progress` | Qué labs has superado |
 | `warlabs reset lab-01` | Olvida el progreso de un lab (o `reset --all`) |
 
-`check` devuelve código de salida `0` si el lab está superado y `1` si no, así que
-sirve para scripts. En la GUI es el botón **⚑ Verificar flag**.
+`check` devuelve código de salida `0` si la flag del contenedor coincide y `1`
+si no, así que sirve para diagnóstico. En la GUI, el botón **⚑ Verificar flag**
+solo aparece al iniciar con `python3 WarLabs.py --debug`.
 
 > `check` y `solve` no son lo mismo. `check` pregunta *"¿está el lab bien montado?"*
 > (que `/root/flag.txt` exista y se lea en el contenedor). `solve` pregunta
@@ -138,6 +140,43 @@ cd WarLabs
 pip install -r requirements.txt
 ```
 
+### Windows con WSL 2
+
+WarLabs también se ha probado en Windows con WSL. Una opción es utilizar Ubuntu
+en WSL 2 y Docker Desktop con la integración de WSL activada:
+
+1. Instala WSL 2 y Ubuntu desde PowerShell con `wsl --install -d Ubuntu-24.04`.
+2. Instala e inicia Docker Desktop. En **Settings → Resources → WSL Integration**,
+   activa la integración para tu distribución de Ubuntu.
+3. Abre Ubuntu e instala las dependencias del sistema:
+
+   ```bash
+   sudo apt update
+   sudo apt install git python3 python3-venv python3-tk
+   ```
+
+4. Clona el repositorio dentro de WSL, crea el entorno virtual e instala las
+   dependencias:
+
+   ```bash
+   git clone https://github.com/Sn0wBaall/WarLabs.git
+   cd WarLabs
+   python3 -m venv venv
+   source venv/bin/activate
+   pip install -r requirements.txt
+   ```
+
+5. Comprueba que `docker info` funciona y ejecuta `python3 warlabs_cli.py` o
+   `python3 WarLabs.py`. Para la interfaz gráfica necesitas soporte para
+   aplicaciones gráficas Linux en WSL, como WSLg.
+
+En la configuración probada, accede a los servicios mediante **localhost** y
+el puerto publicado, no mediante la IP interna del contenedor Docker. Por ejemplo,
+para la web usa `http://localhost` y para SSH usa `localhost` en el puerto 22.
+Si accedes desde otra máquina o distribución, la conectividad depende de la
+configuración de red de WSL y Docker. Los laboratorios son vulnerables por diseño:
+ejecútalos únicamente en una red de confianza o aislada.
+
 ---
 
 ## Uso
@@ -154,7 +193,8 @@ Interfaz moderna con `customtkinter` que incluye:
 - Botones **Lanzar** / **Detener** / **Reiniciar** por lab y **Detener todos**
 - Terminal integrado con la **salida del build en directo** (en un Pi el build
   tarda: antes la GUI se quedaba congelada sin decir nada)
-- Botón **⚑ Verificar flag** que comprueba la flag dentro del contenedor
+- Botón **✓ Entregar flag** para registrar el progreso; en modo `--debug`,
+  **⚑ Verificar flag** comprueba la flag dentro del contenedor
 - **✓** en la tarjeta de cada lab superado, y botón **↺ Limpiar progreso** para
   olvidarlos todos (pregunta antes; no toca los contenedores)
 - Visor de README con formato Markdown y zoom (Ctrl++ / Ctrl+-)
@@ -256,4 +296,3 @@ dejarte el `port is already allocated` de Docker.
 | **Axel Vázquez Pérez** ([Leevyeo](https://github.com/Leevyeo)) | Desarrollador |
 
 ---
-
