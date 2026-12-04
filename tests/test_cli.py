@@ -108,6 +108,7 @@ def test_list_json_devuelve_labs(monkeypatch, capsys):
     assert {lab["name"] for lab in data["labs"]} == esperados
     assert len(data["labs"]) == len(esperados)
     assert all(lab["flag"] for lab in data["labs"])
+    assert all("puertos" not in lab for lab in data["labs"])
     assert data["docker_error"] is None
 
 
@@ -341,7 +342,7 @@ def test_info_json_no_imprime_readme(monkeypatch, capsys):
     assert data["name"] == "lab-01"
     assert data["objetivo"]
     assert data["flag"].startswith("FLAG{")
-    assert data["endpoints"][0].startswith("ssh ")
+    assert "puertos" not in data and "endpoints" not in data
 
 
 def test_info_lab_inexistente_falla(monkeypatch, capsys):
@@ -374,7 +375,8 @@ def test_start_funciona(monkeypatch, capsys, docker_ok):
     assert cli.main(["start", "lab-01"]) == cli.EXIT_OK
     out = capsys.readouterr().out
     assert "en ejecución" in out
-    assert "ssh 10.0.0.5 -p 22" in out
+    assert "ssh 10.0.0.5 -p 22" not in out
+    assert "http://" not in out
 
 
 def test_start_con_conflicto_de_puerto_explica(monkeypatch, capsys, docker_ok):
@@ -383,7 +385,7 @@ def test_start_con_conflicto_de_puerto_explica(monkeypatch, capsys, docker_ok):
 
     assert cli.main(["start", "lab-03"]) == cli.EXIT_ERR
     out = capsys.readouterr().out
-    assert "22" in out and "lab-01" in out
+    assert "22" not in out and "lab-01" in out
     assert "Detén el otro" in out
 
 

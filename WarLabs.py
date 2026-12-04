@@ -29,7 +29,6 @@ from warlabs_core import (  # noqa: E402
     check_flag,
     container_status,
     discover_labs,
-    docker_problem,
     is_solved,
     port_conflicts,
     remove_container,
@@ -46,6 +45,7 @@ from warlabs_core import (  # noqa: E402
 # ── Constantes ────────────────────────────────────────────────────────────────
 STATUS_POLL_INTERVAL = 5     # segundos entre cada actualización de estado
 SEARCH_DEBOUNCE_MS = 200     # evita reconstruir la lista en cada tecla
+PROJECT_URL = "https://github.com/Sn0wBaall/WarLabs"
 
 # ── Fuente ────────────────────────────────────────────────────────────────────
 def _resolve_font():
@@ -70,25 +70,25 @@ ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("dark-blue")
 
 COLORS = {
-    "bg":        "#0d1117",
-    "surface":   "#161b22",
-    "surface2":  "#1c2128",
-    "border":    "#30363d",
+    "bg":        "#0b1016",
+    "surface":   "#151c24",
+    "surface2":  "#202a35",
+    "border":    "#344252",
     "green":     "#3fb950",
-    "green_dim": "#1a3a22",
-    "cyan":      "#79c0ff",
+    "green_dim": "#173321",
+    "cyan":      "#8ac8ff",
     "purple":    "#bc8cff",
-    "yellow":    "#e3b341",
+    "yellow":    "#f0c35e",
     "red":       "#f85149",
-    "red_dim":   "#3a1a1a",
-    "text":      "#e6edf3",
-    "muted":     "#8b949e",
+    "red_dim":   "#3b2427",
+    "text":      "#f1f5f9",
+    "muted":     "#a9b7c6",
 }
 
 BADGE = {
-    "Fácil":   ("#3fb950", "#1a3a22"),
-    "Medio":   ("#e3b341", "#2d2a0f"),
-    "Difícil": ("#f85149", "#3a1a1a"),
+    "Fácil":   (COLORS["green"], COLORS["green_dim"]),
+    "Medio":   (COLORS["yellow"], "#37301b"),
+    "Difícil": (COLORS["red"], COLORS["red_dim"]),
 }
 
 
@@ -96,9 +96,15 @@ BADGE = {
 
 class StatusDot(ctk.CTkLabel):
     def __init__(self, parent, status="stopped", **kwargs):
-        super().__init__(parent, text="●", text_color=self._color(status),
-                         font=ctk.CTkFont(size=12), **kwargs)
+        super().__init__(parent, text=self._status_text(status), text_color=self._color(status),
+                         font=ctk.CTkFont(size=11, weight="bold"), **kwargs)
         self._status = status
+
+    @staticmethod
+    def _status_text(status):
+        return {"running": "● Activo", "paused": "● Pausado",
+                "exited": "● Finalizado", "unknown": "? Sin datos"}.get(
+                    status, "○ Detenido")
 
     @staticmethod
     def _color(status):
@@ -109,10 +115,7 @@ class StatusDot(ctk.CTkLabel):
 
     def set_status(self, status):
         self._status = status
-        color = self._color(status)
-        # Siempre desde el hilo principal vía after()
-        self.after(0, lambda: self.configure(
-            text="?" if status == "unknown" else "●", text_color=color))
+        self.configure(text=self._status_text(status), text_color=self._color(status))
 
 
 class NivelBadge(ctk.CTkLabel):
@@ -120,8 +123,8 @@ class NivelBadge(ctk.CTkLabel):
         fg, bg = BADGE.get(nivel, (COLORS["muted"], COLORS["surface2"]))
         super().__init__(
             parent, text=nivel,
-            font=ctk.CTkFont(size=10, weight="bold"),
-            text_color=fg, fg_color=bg, corner_radius=6, padx=8, pady=2,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            text_color=fg, fg_color=bg, corner_radius=7, padx=10, pady=3,
             **kwargs
         )
 
@@ -167,19 +170,23 @@ class ConfirmDialog(ctk.CTkToplevel):
         btn_row = ctk.CTkFrame(body, fg_color="transparent")
         btn_row.pack()
 
-        ctk.CTkButton(
+        cancel_button = ctk.CTkButton(
             btn_row, text="Cancelar", font=ctk.CTkFont(size=12),
             fg_color=COLORS["surface2"], hover_color=COLORS["border"],
             text_color=COLORS["muted"], border_color=COLORS["border"],
-            border_width=1, corner_radius=8, width=110, command=self._cancel,
-        ).pack(side="left", padx=(0, 10))
+            border_width=1, corner_radius=8, width=110, height=36, command=self._cancel,
+        )
+        cancel_button.pack(side="left", padx=(0, 10))
 
-        ctk.CTkButton(
+        confirm_button = ctk.CTkButton(
             btn_row, text=confirm_text, font=ctk.CTkFont(size=12, weight="bold"),
             fg_color=COLORS["red_dim"], hover_color="#5a2020",
             text_color=COLORS["red"], border_color=COLORS["red"],
-            border_width=1, corner_radius=8, width=110, command=self._confirm,
-        ).pack(side="left")
+            border_width=1, corner_radius=8, width=150, height=36, command=self._confirm,
+        )
+        confirm_button.pack(side="left")
+        parent._keyboard_button(cancel_button)
+        parent._keyboard_button(confirm_button)
 
         self.bind("<Escape>", lambda e: self._cancel())
 
@@ -190,8 +197,8 @@ class ConfirmDialog(ctk.CTkToplevel):
         self.geometry(f"+{px + (pw - dw)//2}+{py + (ph - dh)//2}")
 
         self.lift()
-        self.focus_force()
         self.grab_set()
+        cancel_button._canvas.focus_set()
 
     def _confirm(self):
         self.grab_release()
@@ -201,17 +208,17 @@ class ConfirmDialog(ctk.CTkToplevel):
     def _cancel(self):
         self.grab_release()
         self.destroy()
+        self.master.focus_set()
 
 
 class LabCard(ctk.CTkFrame):
     def __init__(self, parent, lab: Lab, on_select, **kwargs):
         super().__init__(
-            parent, fg_color=COLORS["surface"], border_color=COLORS["border"],
-            border_width=1, corner_radius=10, **kwargs
+            parent, fg_color=COLORS["surface2"], border_color=COLORS["border"],
+            border_width=1, corner_radius=12, **kwargs
         )
         self.lab = lab
         self.on_select = on_select
-        self._selected = False
         self._build()
         self.bind("<Button-1>", self._click)
         for w in self.winfo_children():
@@ -221,7 +228,7 @@ class LabCard(ctk.CTkFrame):
         self.columnconfigure(0, weight=1)
 
         top = ctk.CTkFrame(self, fg_color="transparent")
-        top.grid(row=0, column=0, sticky="ew", padx=14, pady=(12, 4))
+        top.grid(row=0, column=0, sticky="ew", padx=16, pady=(14, 4))
         top.columnconfigure(0, weight=1)
 
         name_box = ctk.CTkFrame(top, fg_color="transparent")
@@ -230,8 +237,8 @@ class LabCard(ctk.CTkFrame):
 
         ctk.CTkLabel(
             name_box, text=self.lab.name,
-            font=ctk.CTkFont(family=MONO, size=14, weight="bold"),
-            text_color=COLORS["cyan"], anchor="w",
+            font=ctk.CTkFont(family=MONO, size=15, weight="bold"),
+            text_color=COLORS["text"], anchor="w",
         ).grid(row=0, column=0, sticky="w")
 
         if self.lab.flag:
@@ -252,30 +259,32 @@ class LabCard(ctk.CTkFrame):
             done.bind("<Button-1>", self._click)
 
         self.dot = StatusDot(top, status="stopped")
-        self.dot.grid(row=0, column=1, padx=(8, 0))
+        self.dot.grid(row=1, column=0, sticky="w", pady=(8, 0))
+        NivelBadge(top, self.lab.level).grid(row=1, column=1, sticky="e", pady=(8, 0))
 
-        NivelBadge(top, self.lab.level).grid(row=0, column=2, padx=(8, 0))
-
-        desc = tk.Text(
-            self, bg=COLORS["surface"], fg=COLORS["muted"], font=(MONO, 9),
-            bd=0, highlightthickness=0, relief="flat", wrap="word",
-            state="normal", padx=0, pady=0, cursor="arrow", height=3,
-            spacing1=0, spacing3=0, insertbackground=COLORS["surface"],
+        desc = ctk.CTkLabel(
+            self, text=strip_md(self.lab.desc),
+            font=ctk.CTkFont(size=12), text_color=COLORS["muted"],
+            justify="left", anchor="w", wraplength=240,
         )
-        desc.tag_configure("bold", font=(MONO, 9, "bold"), foreground=COLORS["text"])
-        desc.tag_configure("code", font=(MONO, 8), foreground=COLORS["green"],
-                           background=COLORS["surface2"])
-        for part in re.split(r"(`[^`]+`|\*\*[^*]+\*\*)", strip_md(self.lab.desc)):
-            desc.insert("end", part)
-        desc.configure(state="disabled")
-        desc.grid(row=1, column=0, sticky="ew", padx=14, pady=(0, 12))
+        desc.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 4))
         desc.bind("<Button-1>", self._click)
+
+        # Un botón nativo permite seleccionar la tarjeta también con Tab y Enter.
+        details = tk.Button(
+            self, text="Ver detalles  →", command=self._click,
+            bg=COLORS["surface2"], fg=COLORS["cyan"],
+            activebackground=COLORS["surface2"], activeforeground=COLORS["text"],
+            font=(MONO, 10, "bold"), bd=0, relief="flat", cursor="hand2",
+            highlightthickness=2, highlightcolor=COLORS["cyan"],
+            highlightbackground=COLORS["surface2"], anchor="w",
+        )
+        details.grid(row=2, column=0, sticky="w", padx=14, pady=(0, 12))
 
     def _click(self, event=None):
         self.on_select(self)
 
     def set_selected(self, val: bool):
-        self._selected = val
         self.configure(
             border_color=COLORS["cyan"] if val else COLORS["border"],
             border_width=2 if val else 1,
@@ -286,8 +295,6 @@ class LabCard(ctk.CTkFrame):
         # `?` cuando no se pudo preguntar a Docker: un punto apagado diría
         # "parado", que es una conclusión, no un dato.
         self.dot.set_status(status)
-        if status == "unknown":
-            self.dot.configure(text="?")
 
 
 # ── Ventana principal ─────────────────────────────────────────────────────────
@@ -297,8 +304,8 @@ class WarLabsApp(ctk.CTk):
         super().__init__()
         self.debug = debug
         self.title("WarLabs")
-        self.geometry("1120x720")
-        self.minsize(920, 620)
+        self.geometry("1180x780")
+        self.minsize(820, 600)
         self.configure(fg_color=COLORS["bg"])
 
         self.labs = discover_labs()
@@ -311,6 +318,8 @@ class WarLabsApp(ctk.CTk):
         self._log_pending: list[tuple[str, str, str | None]] = []
         self._log_scheduled = False
         self._ui_queue = queue.Queue()
+        self._snap = {}
+        self._status_ready = False
 
         self._build_layout()
         self._populate_labs()
@@ -332,74 +341,116 @@ class WarLabsApp(ctk.CTk):
 
     def _build_header(self):
         hdr = ctk.CTkFrame(self, fg_color=COLORS["surface"], corner_radius=0,
-                            border_width=0, height=54)
+                            border_width=0, height=68)
         hdr.grid(row=0, column=0, columnspan=2, sticky="ew")
         hdr.columnconfigure(1, weight=1)
         hdr.grid_propagate(False)
 
         ctk.CTkLabel(
-            hdr, text="  ⬡  WarLabs",
-            font=ctk.CTkFont(family=MONO, size=18, weight="bold"),
+            hdr, text="⬡  WarLabs",
+            font=ctk.CTkFont(family=MONO, size=21, weight="bold"),
             text_color=COLORS["green"],
-        ).grid(row=0, column=0, padx=20, pady=14, sticky="w")
-
-        ctk.CTkLabel(
-            hdr, text="Gestor de laboratorios de hacking ético",
-            font=ctk.CTkFont(size=11), text_color=COLORS["muted"],
-        ).grid(row=0, column=1, sticky="w")
+        ).grid(row=0, column=0, padx=24, pady=18, sticky="w")
 
         right = ctk.CTkFrame(hdr, fg_color="transparent")
-        right.grid(row=0, column=2, padx=20, sticky="e")
+        right.grid(row=0, column=2, padx=24, sticky="e")
+
+        # El icono oficial se guarda localmente: el botón funciona sin conexión.
+        self.github_icon = tk.PhotoImage(file=Path(__file__).resolve().parent / "assets/github-mark.png")
+        github_frame = ctk.CTkFrame(
+            right, fg_color=COLORS["surface2"], corner_radius=9,
+            border_color=COLORS["border"], border_width=1,
+        )
+        github_frame.pack(side="right", padx=(10, 0))
+        github = tk.Button(
+            github_frame, text=" GitHub", image=self.github_icon, compound="left",
+            font=ctk.CTkFont(size=12), bg=COLORS["surface2"], fg=COLORS["text"],
+            activebackground=COLORS["border"], activeforeground=COLORS["text"],
+            highlightthickness=0, relief="flat", bd=0, cursor="hand2",
+            padx=10, pady=3,
+            command=lambda: webbrowser.open(PROJECT_URL),
+        )
+        github.pack(padx=2, pady=2)
+        github.bind("<Enter>", lambda e: github.configure(bg=COLORS["border"]))
+        github.bind("<Leave>", lambda e: github.configure(bg=COLORS["surface2"]))
+        github.bind("<FocusIn>",
+                    lambda e: github_frame.configure(border_color=COLORS["cyan"]))
+        github.bind("<FocusOut>",
+                    lambda e: github_frame.configure(border_color=COLORS["border"]))
+        github.bind("<Return>", lambda e: github.invoke())
 
         # Limpiar el progreso guardado: los ✓ se releen de ~/.warlabs_solved.json,
         # así que hay que repintar las tarjetas después de borrarlo.
         self.btn_clear_progress = ctk.CTkButton(
-            right, text="↺  Limpiar progreso", font=ctk.CTkFont(size=11),
+            right, text="↺  Limpiar progreso", font=ctk.CTkFont(size=12),
             fg_color=COLORS["surface2"], hover_color=COLORS["border"],
             text_color=COLORS["muted"], border_color=COLORS["border"], border_width=1,
-            corner_radius=8, width=150, command=self._confirm_clear_progress,
+            corner_radius=9, width=160, height=36, command=self._confirm_clear_progress,
         )
         self.btn_clear_progress.pack(side="right", padx=(10, 0))
+        self._keyboard_button(self.btn_clear_progress)
 
         self.btn_stop_all = ctk.CTkButton(
-            right, text="■  Detener todos", font=ctk.CTkFont(size=11),
+            right, text="■  Detener todos", font=ctk.CTkFont(size=12),
             fg_color=COLORS["red_dim"], hover_color="#5a2020",
             text_color=COLORS["red"], border_color=COLORS["red"], border_width=1,
-            corner_radius=8, width=130, command=self._confirm_stop_all,
+            corner_radius=9, width=140, height=36, command=self._confirm_stop_all,
         )
         self.btn_stop_all.pack(side="right", padx=(10, 0))
+        self._keyboard_button(self.btn_stop_all)
 
         self.global_status = ctk.CTkLabel(
-            right, text="", font=ctk.CTkFont(size=11), text_color=COLORS["muted"],
+            right, text="", font=ctk.CTkFont(size=12), text_color=COLORS["muted"],
         )
         self.global_status.pack(side="right")
 
     def _build_sidebar(self):
         self.sidebar = ctk.CTkFrame(self, fg_color=COLORS["surface"], corner_radius=0,
-                                    border_width=0, width=320)
+                                    border_width=0, width=310)
         self.sidebar.grid(row=1, column=0, sticky="nsew")
         self.sidebar.grid_propagate(False)
         self.sidebar.columnconfigure(0, weight=1)
-        self.sidebar.rowconfigure(1, weight=1)
+        self.sidebar.rowconfigure(2, weight=1)
+
+        heading = ctk.CTkFrame(self.sidebar, fg_color="transparent")
+        heading.grid(row=0, column=0, sticky="ew", padx=20, pady=(22, 12))
+        ctk.CTkLabel(
+            heading, text="Laboratorios",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color=COLORS["text"], anchor="w",
+        ).pack(fill="x")
+        ctk.CTkLabel(
+            heading, text="Explora y practica en tu entorno",
+            font=ctk.CTkFont(size=12), text_color=COLORS["muted"], anchor="w",
+        ).pack(fill="x", pady=(2, 0))
 
         top_bar = ctk.CTkFrame(self.sidebar, fg_color="transparent")
-        top_bar.grid(row=0, column=0, sticky="ew", padx=12, pady=(8, 4))
+        top_bar.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 12))
         top_bar.columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            top_bar, text="Buscar", font=ctk.CTkFont(size=11, weight="bold"),
+            text_color=COLORS["muted"], anchor="w",
+        ).grid(row=0, column=0, sticky="w", pady=(0, 5))
+        ctk.CTkLabel(
+            top_bar, text="Nivel", font=ctk.CTkFont(size=11, weight="bold"),
+            text_color=COLORS["muted"], anchor="w",
+        ).grid(row=0, column=1, sticky="w", pady=(0, 5))
 
         self.search_var = ctk.StringVar()
         self.search_var.trace_add("write", self._on_search_change)
         entry = ctk.CTkEntry(
-            top_bar, placeholder_text="Buscar laboratorio...",
+            top_bar, placeholder_text="Buscar laboratorio…",
             textvariable=self.search_var, fg_color=COLORS["surface2"],
             border_color=COLORS["border"], text_color=COLORS["text"],
             placeholder_text_color=COLORS["muted"], corner_radius=8,
-            font=ctk.CTkFont(size=12),
+            font=ctk.CTkFont(size=13), height=36,
         )
-        entry.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        entry.grid(row=1, column=0, sticky="ew", padx=(0, 8))
         entry.bind("<Escape>", lambda e: self.search_var.set(""))
 
         filter_frame = ctk.CTkFrame(top_bar, fg_color="transparent")
-        filter_frame.grid(row=0, column=1, sticky="e")
+        filter_frame.grid(row=1, column=1, sticky="e")
 
         self.nivel_var = ctk.StringVar(value="Todos")
         # un único disparador para buscador y filtro: así no se puebla dos veces
@@ -411,7 +462,7 @@ class WarLabsApp(ctk.CTk):
             scrollbar_button_color=COLORS["border"],
             label_text="", label_fg_color="transparent",
         )
-        self.lab_scroll.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 8))
+        self.lab_scroll.grid(row=2, column=0, sticky="nsew", padx=12, pady=(0, 12))
         self.lab_scroll.columnconfigure(0, weight=1)
 
         try:
@@ -420,133 +471,66 @@ class WarLabsApp(ctk.CTk):
             pass
 
     def _build_nivel_dropdown(self, parent):
-        OPCIONES = [
-            ("Todos", COLORS["text"], COLORS["surface2"]),
-            ("Fácil", "#3fb950", "#1a3a22"),
-            ("Medio", "#e3b341", "#2d2a0f"),
-            ("Difícil", "#f85149", "#3a1a1a"),
-        ]
-
-        self._dropdown_open = False
-        self._dropdown_popup = None
-
-        self._btn_nivel = ctk.CTkButton(
-            parent, text="Todos  ▾", font=ctk.CTkFont(size=11),
-            fg_color=COLORS["surface2"], hover_color=COLORS["border"],
-            text_color=COLORS["text"], border_color=COLORS["border"],
-            border_width=1, corner_radius=8, width=100, height=28, anchor="w",
+        outline = ctk.CTkFrame(
+            parent, fg_color=COLORS["surface2"], border_color=COLORS["border"],
+            border_width=1, corner_radius=10,
         )
-        self._btn_nivel.pack()
-        btn = self._btn_nivel
-
-        def _update_btn_color_text(*_):
-            val = self.nivel_var.get()
-            for label, fg, bg in OPCIONES:
-                if label == val:
-                    btn.configure(
-                        text=f"{label}  ▾", text_color=fg, fg_color=bg,
-                        border_color=fg if val != "Todos" else COLORS["border"],
-                    )
-                    break
-
-        self.nivel_var.trace_add("write", _update_btn_color_text)
-
-        def _toggle(e=None):
-            if self._dropdown_open and self._dropdown_popup:
-                self._dropdown_popup.destroy()
-                self._dropdown_popup = None
-                self._dropdown_open = False
-                return
-
-            self._dropdown_open = True
-            popup = tk.Toplevel(self)
-            self._dropdown_popup = popup
-            popup.overrideredirect(True)
-            popup.configure(bg=COLORS["border"])
-
-            bx = btn.winfo_rootx()
-            by = btn.winfo_rooty() + btn.winfo_height() + 2
-            popup.geometry(f"88x{len(OPCIONES)*30}+{bx}+{by}")
-
-            def _select(label):
-                # el trace de nivel_var ya repuebla la lista: no filtramos dos veces
-                self.nivel_var.set(label)
-                popup.destroy()
-                self._dropdown_popup = None
-                self._dropdown_open = False
-
-            for label, fg, bg in OPCIONES:
-                item = tk.Frame(popup, bg=bg, cursor="hand2")
-                item.pack(fill="x")
-                lbl = tk.Label(item, text=label, bg=bg, fg=fg,
-                               font=(MONO, 10, "bold"), padx=10, pady=6, anchor="w")
-                lbl.pack(fill="x")
-                lbl.bind("<Button-1>", lambda e, s=label: _select(s))
-                item.bind("<Button-1>", lambda e, s=label: _select(s))
-
-                def _on_enter(e, w=item):
-                    w.configure(bg=COLORS["border"])
-                    for child in w.winfo_children():
-                        child.configure(bg=COLORS["border"])
-
-                def _on_leave(e, w=item, b=bg):
-                    w.configure(bg=b)
-                    for child in w.winfo_children():
-                        child.configure(bg=b)
-
-                for widget in (item, lbl):
-                    widget.bind("<Enter>", _on_enter)
-                    widget.bind("<Leave>", _on_leave)
-
-            def _close_on_click_outside(e):
-                if self._dropdown_popup is None:
-                    return
-                try:
-                    wx, wy = popup.winfo_rootx(), popup.winfo_rooty()
-                    ww, wh = popup.winfo_width(), popup.winfo_height()
-                    if not (wx <= e.x_root <= wx + ww and wy <= e.y_root <= wy + wh):
-                        popup.destroy()
-                        self._dropdown_popup = None
-                        self._dropdown_open = False
-                except Exception:
-                    self._dropdown_popup = None
-                    self._dropdown_open = False
-
-            self.bind("<Button-1>", _close_on_click_outside)
-
-        btn.configure(command=_toggle)
+        outline.pack()
+        filter_box = ctk.CTkOptionMenu(
+            outline, variable=self.nivel_var, values=["Todos", "Fácil", "Medio", "Difícil"],
+            width=98, height=34, corner_radius=8,
+            fg_color=COLORS["surface2"], button_color=COLORS["surface2"],
+            button_hover_color=COLORS["border"], text_color=COLORS["text"],
+            dropdown_fg_color=COLORS["surface2"],
+            dropdown_hover_color=COLORS["border"],
+            dropdown_text_color=COLORS["text"],
+            font=ctk.CTkFont(size=12), dropdown_font=ctk.CTkFont(size=12),
+            command=lambda _: self.after_idle(self.focus_set),
+        )
+        filter_box.pack(padx=1, pady=1)
+        filter_box._canvas.configure(takefocus=1)
+        filter_box._canvas.bind("<FocusIn>",
+                                lambda e: outline.configure(border_color=COLORS["cyan"]))
+        filter_box._canvas.bind("<FocusOut>",
+                                lambda e: outline.configure(border_color=COLORS["border"]))
+        filter_box._canvas.bind("<Return>", lambda e: filter_box._clicked())
+        filter_box._canvas.bind("<space>", lambda e: filter_box._clicked())
 
     def _build_main(self):
-        self.main = ctk.CTkFrame(self, fg_color=COLORS["bg"], corner_radius=0)
+        self.main = ctk.CTkScrollableFrame(
+            self, fg_color=COLORS["bg"], corner_radius=0,
+            scrollbar_button_color=COLORS["border"],
+        )
         self.main.grid(row=1, column=1, sticky="nsew")
         self.main.columnconfigure(0, weight=1)
-        self.main.rowconfigure(1, weight=1)
 
         self.info_panel = ctk.CTkFrame(
             self.main, fg_color=COLORS["surface"], border_color=COLORS["border"],
-            border_width=1, corner_radius=10,
+            border_width=1, corner_radius=14,
         )
-        self.info_panel.grid(row=0, column=0, sticky="ew", padx=16, pady=(16, 8))
+        self.info_panel.grid(row=0, column=0, sticky="ew", padx=20, pady=(20, 12))
         self.info_panel.columnconfigure(1, weight=1)
         self._build_placeholder_info()
 
         self.tabs = ctk.CTkTabview(
             self.main, fg_color=COLORS["surface"],
             segmented_button_fg_color=COLORS["surface2"],
-            segmented_button_selected_color=COLORS["surface"],
-            segmented_button_selected_hover_color=COLORS["surface"],
+            segmented_button_selected_color=COLORS["border"],
+            segmented_button_selected_hover_color=COLORS["border"],
             segmented_button_unselected_color=COLORS["surface2"],
             segmented_button_unselected_hover_color=COLORS["border"],
             text_color=COLORS["text"], border_color=COLORS["border"],
-            border_width=1, corner_radius=10,
+            border_width=1, corner_radius=14, height=420,
         )
-        self.tabs.grid(row=1, column=0, sticky="nsew", padx=16, pady=(0, 16))
+        self.tabs.grid(row=1, column=0, sticky="ew", padx=20, pady=(0, 20))
         self.tabs.add("  Terminal  ")
         self.tabs.add("  README  ")
+        for button in self.tabs._segmented_button._buttons_dict.values():
+            self._keyboard_button(button)
 
         self.log_box = ctk.CTkTextbox(
             self.tabs.tab("  Terminal  "), fg_color=COLORS["bg"],
-            text_color=COLORS["green"], font=ctk.CTkFont(family=MONO, size=12),
+            text_color=COLORS["green"], font=ctk.CTkFont(family=MONO, size=13),
             border_width=0, corner_radius=8, wrap="word", state="disabled",
         )
         self.log_box.pack(fill="both", expand=True, padx=8, pady=8)
@@ -558,7 +542,7 @@ class WarLabsApp(ctk.CTk):
 
         self.readme_box = tk.Text(
             self.tabs.tab("  README  "), bg=COLORS["bg"], fg=COLORS["text"],
-            font=(MONO, 12), bd=0, relief="flat", highlightthickness=0,
+            font=(MONO, 13), bd=0, relief="flat", highlightthickness=0,
             wrap="word", state="disabled", padx=16, pady=12, cursor="arrow",
             insertbackground=COLORS["bg"], selectbackground=COLORS["surface2"],
             selectforeground=COLORS["text"],
@@ -568,8 +552,8 @@ class WarLabsApp(ctk.CTk):
         self._bind_zoom(self.readme_box, self._zoom_readme)
         self._bind_zoom(self.log_box, self._zoom_log)
 
-        self._readme_font_size = 12
-        self._log_font_size = 12
+        self._readme_font_size = 13
+        self._log_font_size = 13
         self._apply_readme_tags()
         self._log("WarLabs iniciado. Selecciona un laboratorio.")
 
@@ -597,9 +581,19 @@ class WarLabsApp(ctk.CTk):
         for w in self.info_panel.winfo_children():
             w.destroy()
         ctk.CTkLabel(
-            self.info_panel, text="Selecciona un laboratorio de la lista",
-            font=ctk.CTkFont(size=13), text_color=COLORS["muted"],
-        ).pack(pady=24)
+            self.info_panel, text="TU ESPACIO DE PRÁCTICA",
+            font=ctk.CTkFont(family=MONO, size=11, weight="bold"),
+            text_color=COLORS["green"],
+        ).pack(pady=(26, 6))
+        ctk.CTkLabel(
+            self.info_panel, text="Elige un laboratorio para empezar",
+            font=ctk.CTkFont(size=19, weight="bold"), text_color=COLORS["text"],
+        ).pack(pady=(0, 6))
+        ctk.CTkLabel(
+            self.info_panel, text="Consulta el objetivo, ejecuta el entorno y sigue tu progreso.",
+            font=ctk.CTkFont(size=12), text_color=COLORS["muted"],
+            wraplength=420,
+        ).pack(pady=(0, 26))
 
     def _build_lab_info(self, lab: Lab):
         for w in self.info_panel.winfo_children():
@@ -608,63 +602,47 @@ class WarLabsApp(ctk.CTk):
         self.info_panel.columnconfigure(0, weight=1)
 
         header = ctk.CTkFrame(self.info_panel, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", padx=18, pady=(14, 2))
+        header.grid(row=0, column=0, sticky="ew", padx=22, pady=(18, 10))
+        header.columnconfigure(0, weight=1)
 
         ctk.CTkLabel(
             header, text=lab.name,
-            font=ctk.CTkFont(family=MONO, size=18, weight="bold"),
-            text_color=COLORS["cyan"],
-        ).pack(side="left", anchor="w")
-        NivelBadge(header, lab.level).pack(side="left", anchor="w", padx=(10, 0))
+            font=ctk.CTkFont(family=MONO, size=21, weight="bold"),
+            text_color=COLORS["text"], anchor="w",
+        ).grid(row=0, column=0, sticky="w")
+        NivelBadge(header, lab.level).grid(row=0, column=1, padx=(10, 0))
 
         ctk.CTkLabel(
-            header, text=lab.image, font=ctk.CTkFont(family=MONO, size=10),
-            text_color=COLORS["muted"], anchor="e",
-        ).pack(side="right", anchor="e")
+            header, text=lab.image, font=ctk.CTkFont(family=MONO, size=11),
+            text_color=COLORS["muted"], anchor="w",
+        ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
         if lab.objective:
             ctk.CTkLabel(
                 self.info_panel, text=f"Objetivo: {strip_md(lab.objective)}",
-                font=ctk.CTkFont(size=11), text_color=COLORS["purple"],
-                anchor="w", justify="left", wraplength=640,
-            ).grid(row=1, column=0, sticky="ew", padx=18, pady=(0, 6))
+                font=ctk.CTkFont(size=13, weight="bold"), text_color=COLORS["purple"],
+                anchor="w", justify="left", wraplength=400,
+            ).grid(row=1, column=0, sticky="ew", padx=22, pady=(0, 8))
 
         ctk.CTkLabel(
             self.info_panel, text=strip_md(lab.desc),
-            font=ctk.CTkFont(size=11), text_color=COLORS["muted"],
-            anchor="w", justify="left", wraplength=640,
-        ).grid(row=2, column=0, sticky="ew", padx=18, pady=(0, 8))
-
-        # ── Endpoints ─────────────────────────────────────────────────────────
-        endpoints = lab.endpoints()
-        if endpoints:
-            ep_frame = ctk.CTkFrame(self.info_panel, fg_color="transparent")
-            ep_frame.grid(row=3, column=0, sticky="ew", padx=18, pady=(0, 8))
-            for endpoint in endpoints:
-                text = ctk.CTkLabel(
-                    ep_frame, text=f"→ {endpoint.text}",
-                    font=ctk.CTkFont(family=MONO, size=11),
-                    text_color=COLORS["green"], anchor="w",
-                )
-                text.pack(side="left", padx=(0, 16))
-                if endpoint.url:
-                    text.bind("<Button-1>",
-                              lambda e, url=endpoint.url: webbrowser.open(url))
-                    text.configure(cursor="hand2")
+            font=ctk.CTkFont(size=12), text_color=COLORS["muted"],
+            anchor="w", justify="left", wraplength=400,
+        ).grid(row=2, column=0, sticky="ew", padx=22, pady=(0, 12))
 
         # ── Avisos del run.sh ────────────────────────────────────────────────
         warnings = lab.warnings()
         if warnings:
             warn = ctk.CTkLabel(
                 self.info_panel, text="⚠ " + " ".join(warnings),
-                font=ctk.CTkFont(size=10), text_color=COLORS["yellow"],
-                anchor="w", justify="left", wraplength=640,
+                font=ctk.CTkFont(size=11), text_color=COLORS["yellow"],
+                anchor="w", justify="left", wraplength=400,
             )
-            warn.grid(row=4, column=0, sticky="ew", padx=18, pady=(0, 8))
+            warn.grid(row=4, column=0, sticky="ew", padx=22, pady=(0, 10))
 
         # ── Botones ───────────────────────────────────────────────────────────
         btn_frame = ctk.CTkFrame(self.info_panel, fg_color="transparent")
-        btn_frame.grid(row=5, column=0, sticky="w", padx=18, pady=(0, 14))
+        btn_frame.grid(row=5, column=0, sticky="w", padx=22, pady=(0, 10))
 
         self.btn_launch = self._action_button(
             btn_frame, "▶  Lanzar", COLORS["green"], COLORS["green_dim"], "#255c30",
@@ -684,26 +662,41 @@ class WarLabsApp(ctk.CTk):
             btn_frame, "✓  Entregar flag", COLORS["green"], COLORS["surface2"],
             COLORS["border"], lambda: self._submit_flag(lab), width=140)
 
-        buttons = [self.btn_launch, self.btn_stop, self.btn_restart, self.btn_submit]
+        for col, btn in enumerate((self.btn_launch, self.btn_stop, self.btn_restart)):
+            btn.grid(row=0, column=col, padx=(0, 8), pady=(0, 8))
+        self.btn_submit.grid(row=1, column=0, columnspan=2, sticky="w", padx=(0, 8))
         if self.btn_check is not None:
-            buttons.append(self.btn_check)
-        for btn in buttons:
-            btn.pack(side="left", padx=(0, 8))
+            self.btn_check.grid(row=1, column=2, sticky="w")
 
         self.flag_result = ctk.CTkLabel(
-            btn_frame, text="", font=ctk.CTkFont(size=11), text_color=COLORS["muted"],
-            anchor="w",
+            self.info_panel, text="", font=ctk.CTkFont(size=12),
+            text_color=COLORS["muted"], anchor="w", justify="left", wraplength=400,
         )
-        self.flag_result.pack(side="left", padx=(4, 0))
+        self.flag_result.grid(row=6, column=0, sticky="ew", padx=22, pady=(0, 14))
 
-        self._update_buttons(lab, container_status(lab))
+        self._update_buttons(lab, container_status(lab, self._snap)
+                             if self._status_ready else "unknown")
 
     def _action_button(self, parent, text, fg, bg, hover, command, width=110):
-        return ctk.CTkButton(
+        button = ctk.CTkButton(
             parent, text=text, font=ctk.CTkFont(size=12, weight="bold"),
             fg_color=bg, hover_color=hover, text_color=fg, border_color=fg,
-            border_width=1, corner_radius=8, width=width, command=command,
+            border_width=1, corner_radius=9, width=width, height=36, command=command,
         )
+        self._keyboard_button(button)
+        return button
+
+    @staticmethod
+    def _keyboard_button(button):
+        """Los botones CTk no entran en el orden de Tab ni responden a Enter."""
+        button._canvas.configure(takefocus=1)
+        border = button.cget("border_color")
+        button._canvas.bind("<FocusIn>",
+                            lambda e: button.configure(border_color=COLORS["cyan"]))
+        button._canvas.bind("<FocusOut>",
+                            lambda e: button.configure(border_color=border))
+        button._canvas.bind("<Return>", lambda e: button.invoke())
+        button._canvas.bind("<space>", lambda e: button.invoke())
 
     def _update_buttons(self, lab: Lab, status: str):
         """Los botones reflejan el estado real del lab."""
@@ -739,10 +732,12 @@ class WarLabsApp(ctk.CTk):
 
         if not filtered:
             ctk.CTkLabel(
-                self.lab_scroll, text="Sin resultados",
+                self.lab_scroll, text="No hay laboratorios con estos filtros.\n"
+                                      "Prueba otra búsqueda o elige «Todos».",
                 text_color=COLORS["muted"], font=ctk.CTkFont(size=12),
+                wraplength=240,
             ).pack(pady=20)
-            self._update_global_status(snapshot())
+            self._update_global_status(self._snap)
             return
 
         for lab in filtered:
@@ -753,13 +748,11 @@ class WarLabsApp(ctk.CTk):
                 self.selected_card = card
                 card.set_selected(True)
 
-        # Un solo `docker ps -a` para todas las tarjetas (antes era uno por lab,
-        # y además se repetía en el hilo principal: por eso se colgaba al teclear).
-        snap = snapshot()
         for card in self.cards:
-            card.set_status(container_status(card.lab, snap))
+            card.set_status(container_status(card.lab, self._snap)
+                            if self._status_ready else "unknown")
 
-        self._update_global_status(snap)
+        self._update_global_status(self._snap)
 
     def _update_global_status(self, snap):
         """Cabecera y botón "Detener todos".
@@ -768,14 +761,18 @@ class WarLabsApp(ctk.CTk):
         si filtras a un nivel, "Detener todos" debe seguir viendo lo que haya en
         marcha, no solo lo que aparece en la lista.
         """
-        running = [l for l in self.labs if container_status(l, snap) == "running"]
+        running = ([l for l in self.labs if container_status(l, snap) == "running"]
+                   if self._status_ready else [])
         activo = "activo" if len(running) == 1 else "activos"
 
         error = snapshot_error()
-        if error:
+        if not self._status_ready:
+            self.global_status.configure(text="Comprobando Docker…",
+                                         text_color=COLORS["muted"])
+        elif error:
             # Un contador a cero cuando no hemos podido preguntar es una
             # conclusión falsa: se dice lo que pasa y por qué.
-            self.global_status.configure(text=f"Docker no disponible: {error[:44]}")
+            self.global_status.configure(text="Docker no disponible")
             self.global_status.configure(text_color=COLORS["yellow"])
         else:
             self.global_status.configure(
@@ -834,9 +831,10 @@ class WarLabsApp(ctk.CTk):
 
         conflicts = port_conflicts(lab.ports, ignore=lab.name)
         if conflicts:
-            for port, owner in conflicts:
-                self._log(f"[!] Puerto {port} ya lo usa el contenedor '{owner}'.", error=True)
-            self._log("[!] Detén el otro lab o cambia el puerto en su run.sh.", error=True)
+            for _, owner in conflicts:
+                self._log(f"[!] Un puerto necesario ya lo usa el contenedor '{owner}'.",
+                          error=True)
+            self._log("[!] Detén el otro lab y vuelve a intentarlo.", error=True)
             self._finish_action(lab)
             return
 
@@ -862,8 +860,6 @@ class WarLabsApp(ctk.CTk):
                 self._log("[!] Docker ha rechazado un --sysctl del run.sh.", error=True)
         else:
             self._log(f"[+] Laboratorio {lab.name} en ejecución.", tag="ok")
-            for endpoint in lab.endpoints():
-                self._log(f"    → {endpoint.text}", tag="ok")
             self._ui_queue.put(lambda: self.tabs.set("  Terminal  "))
 
         self._finish_action(lab)
@@ -1043,14 +1039,14 @@ class WarLabsApp(ctk.CTk):
 
     def _zoom_readme(self, delta):
         if delta == 0:
-            self._readme_font_size = 12
+            self._readme_font_size = 13
         else:
             self._readme_font_size = max(8, min(28, self._readme_font_size + delta))
         self._apply_readme_tags()
 
     def _zoom_log(self, delta):
         if delta == 0:
-            self._log_font_size = 12
+            self._log_font_size = 13
         else:
             self._log_font_size = max(8, min(28, self._log_font_size + delta))
         self.log_box.configure(font=ctk.CTkFont(family=MONO, size=self._log_font_size))
@@ -1173,11 +1169,16 @@ class WarLabsApp(ctk.CTk):
             return
         # El worker solo habla con Docker; el toque de Tk ocurre una vez, aquí.
         snap = snapshot(force=True)
+        if not self._status_ready and snapshot_error():
+            self._log(f"[!] Docker no disponible: {snapshot_error()}. "
+                      "Comprueba que Docker esté instalado y en ejecución.", error=True)
         self._ui_queue.put(lambda: self._apply_statuses(snap))
 
     def _apply_statuses(self, snap):
         if self._closing:
             return
+        self._snap = snap
+        self._status_ready = True
         for card in self.cards:
             card.set_status(container_status(card.lab, snap))
         self._update_global_status(snap)
@@ -1189,18 +1190,17 @@ class WarLabsApp(ctk.CTk):
 
     def _start_status_loop(self):
         def loop():
-            while True:
-                time.sleep(STATUS_POLL_INTERVAL)
-                if self._closing:
-                    return
+            while not self._closing:
                 self._refresh_all_statuses()
+                time.sleep(STATUS_POLL_INTERVAL)
 
         threading.Thread(target=loop, daemon=True).start()
 
     # ── Cierre ────────────────────────────────────────────────────────────────
 
     def _on_close(self):
-        running = [l for l in self.labs if container_status(l) == "running"]
+        snap = snapshot(force=True)
+        running = [l for l in self.labs if container_status(l, snap) == "running"]
         if running:
             names = "\n".join(f"· {lab.name}" for lab in running)
             ConfirmDialog(
@@ -1242,9 +1242,6 @@ def main(argv: list[str] | None = None) -> int:
                         help="Muestra las herramientas de diagnóstico")
     args = parser.parse_args(argv)
     app = WarLabsApp(debug=args.debug)
-    problem = docker_problem()
-    if problem:
-        app._log(f"[!] {problem}", error=True)
     app.mainloop()
     return 0
 

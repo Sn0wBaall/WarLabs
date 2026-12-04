@@ -28,7 +28,7 @@ WarLabs es un proyecto enfocado en el desarrollo de laboratorios en **Docker** p
   - [Interfaz de línea de comandos (CLI)](#interfaz-de-linea-de-comandos-cli)
   - [Tests](#tests)
 - [Arquitectura](#arquitectura)
-- [Componentes y puertos](#componentes-y-puertos)
+- [Conflictos entre laboratorios](#conflictos-entre-laboratorios)
 - [Valores](#valores)
 - [Equipo](#equipo)
 
@@ -46,11 +46,11 @@ WarLabs proporciona una plataforma auto-alojada de laboratorios orientados al ap
 
 ### Nivel Fácil
 
-| # | Laboratorio | Imagen Docker | Puertos | Técnica principal | Flag |
-|:-:|:-----------|:--------------|:-------:|:-----------------|:-----|
-| 1 | **lab-01** -- SSH Brute Force | `warlabs/ssh-lab` | 22, 80 | Fuerza bruta SSH + Capabilities Python3 | Sí |
-| 2 | **lab-02** -- File Upload RCE | `warlabs/php-lab` | 80 | Subida de archivos -> RCE + SUID PHP | Sí |
-| 3 | **lab-03** -- LFI | `warlabs/lfi-lab` | 22, 80 | Local File Inclusion + Sudo Tar | Sí |
+| # | Laboratorio | Imagen Docker | Técnica principal | Flag |
+|:-:|:-----------|:--------------|:-----------------|:-----|
+| 1 | **lab-01** -- SSH Brute Force | `warlabs/ssh-lab` | Fuerza bruta SSH + Capabilities Python3 | Sí |
+| 2 | **lab-02** -- File Upload RCE | `warlabs/php-lab` | Subida de archivos -> RCE + SUID PHP | Sí |
+| 3 | **lab-03** -- LFI | `warlabs/lfi-lab` | Local File Inclusion + Sudo Tar | Sí |
 
 #### lab-01 -- SSH
 > Laboratorio diseñado para practicar técnicas básicas de enumeración de puertos y enumeración web que permite la lectura de datos sensibles así como la obtención de usuarios. Una vez obtenido el acceso al sistema, introduce una **capability** en el binario de python3, lo que permite una escalada de privilegios a root.
@@ -170,9 +170,8 @@ en WSL 2 y Docker Desktop con la integración de WSL activada:
    `python3 WarLabs.py`. Para la interfaz gráfica necesitas soporte para
    aplicaciones gráficas Linux en WSL, como WSLg.
 
-En la configuración probada, accede a los servicios mediante **localhost** y
-el puerto publicado, no mediante la IP interna del contenedor Docker. Por ejemplo,
-para la web usa `http://localhost` y para SSH usa `localhost` en el puerto 22.
+ En la configuración probada, escanea **localhost** con `nmap` para descubrir
+ los servicios publicados; no utilices la IP interna del contenedor Docker.
 Si accedes desde otra máquina o distribución, la conectividad depende de la
 configuración de red de WSL y Docker. Los laboratorios son vulnerables por diseño:
 ejecútalos únicamente en una red de confianza o aislada.
@@ -189,7 +188,7 @@ python3 WarLabs.py
 
 Interfaz moderna con `customtkinter` que incluye:
 - Sidebar con buscador y filtro por nivel (Fácil/Medio/Difícil)
-- Panel de información detallada con los endpoints del lab (clicsables)
+- Panel de información con la descripción y el objetivo del lab
 - Botones **Lanzar** / **Detener** / **Reiniciar** por lab y **Detener todos**
 - Terminal integrado con la **salida del build en directo** (en un Pi el build
   tarda: antes la GUI se quedaba congelada sin decir nada)
@@ -271,12 +270,11 @@ mano en cada interfaz. Así, si un lab necesita `--cap-add` o `--sysctl`, CLI y 
 lo respetan igual; y si el lab usa un `--sysctl` que Docker va a rechazar, ambas
 avisan antes de intentarlo en vez de fallar en silencio.
 
-## Componentes y puertos
+## Conflictos entre laboratorios
 
-Cada lab publica en los puertos declarados en su `run.sh`. Ojo: **lab-01 y
-lab-03 usan ambos el 22**, así que no pueden estar en marcha a la vez. La CLI y la
-GUI lo detectan antes de arrancar y te dicen qué contenedor lo ocupa, en lugar de
-dejarte el `port is already allocated` de Docker.
+Cada lab publica en los puertos declarados en su `run.sh`. Algunos no pueden
+estar en marcha a la vez porque comparten puertos. La CLI y la GUI detectan
+el conflicto antes de arrancar y te dicen qué contenedor lo ocupa.
 
 ---
 

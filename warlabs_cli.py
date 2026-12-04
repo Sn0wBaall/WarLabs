@@ -265,15 +265,6 @@ def warn_docker_unreachable(to_stderr: bool = False) -> None:
                        "(suelen ser permisos del socket, no que esté parado).")
 
 
-def show_endpoints(lab: Lab) -> None:
-    for endpoint in lab.endpoints():
-        text = endpoint.text
-        if RICH:
-            console.print(f"    [dim]→[/dim]  [bold green]{text}[/bold green]")
-        else:
-            print(f"    {c('→', C.MUTED)}  {c(text, C.GREEN)}")
-
-
 def show_warnings(lab: Lab) -> None:
     for warning in lab.warnings():
         print_warn(warning)
@@ -323,9 +314,9 @@ def launch_lab(lab: Lab, verbose: bool) -> int:
 
     conflicts = port_conflicts(lab.ports, ignore=lab.name)
     if conflicts:
-        for port, owner in conflicts:
-            print_err(f"Puerto {port} ocupado por el contenedor '{owner}'.")
-        print_info("Detén el otro laboratorio con 'stop <lab>' o arranca este con otro puerto.")
+        for _, owner in conflicts:
+            print_err(f"Un puerto necesario está ocupado por el contenedor '{owner}'.")
+        print_info("Detén el otro laboratorio con 'stop <lab>' y vuelve a intentarlo.")
         return EXIT_ERR
 
     ok, error = start_container(lab)
@@ -338,9 +329,6 @@ def launch_lab(lab: Lab, verbose: bool) -> int:
     print_ok(f"Laboratorio {c(lab.name, C.CYAN)} en ejecución." if not RICH
              else f"Laboratorio [bold cyan]{lab.name}[/bold cyan] en ejecución.")
 
-    if lab.ports:
-        print()
-        show_endpoints(lab)
     print()
     return EXIT_OK
 
@@ -372,8 +360,6 @@ def cmd_list(args) -> int:
                     "nivel": lab.level,
                     "estado": container_status(lab, snap),
                     "imagen": lab.image,
-                    "puertos": [{"host": p.host, "container": p.container}
-                                for p in lab.ports],
                     "flag": bool(lab.flag),
                     "superado": lab.name in solved,
                     "descripcion": lab.desc,
@@ -460,9 +446,6 @@ def cmd_info(args) -> int:
             "estado": status,
             "imagen": lab.image,
             "path": str(lab.path),
-            "puertos": [{"host": p.host, "container": p.container, "tipo": p.kind}
-                        for p in lab.ports],
-            "endpoints": [e.text for e in lab.endpoints()],
             "flags_extra": lab.extra_args,
             "descripcion": lab.desc,
             "objetivo": lab.objective,
@@ -487,11 +470,6 @@ def cmd_info(args) -> int:
 
     if lab.objective:
         _p(f"  [bold]Objetivo:[/bold] {lab.objective}\n", f"  {c('Objetivo:', C.BOLD)} {lab.objective}\n")
-
-    if lab.ports:
-        print_info("Endpoints:")
-        show_endpoints(lab)
-        print()
 
     if lab.readme and lab.readme.exists():
         content = lab.readme.read_text(encoding="utf-8", errors="replace")

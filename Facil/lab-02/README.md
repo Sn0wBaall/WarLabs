@@ -21,9 +21,9 @@ Necesitas Docker en funcionamiento y acceso a su demonio. Desde la raíz de WarL
 python3 warlabs_cli.py start lab-02
 ```
 
-También puedes seleccionarlo en la interfaz gráfica y pulsar **Lanzar**. El laboratorio publica HTTP en el puerto **80** del equipo anfitrión. Abre `http://localhost` si trabajas en ese equipo; desde otro, utiliza la dirección que muestra WarLabs.
+También puedes seleccionarlo en la interfaz gráfica y pulsar **Lanzar**. Escanea la dirección del equipo anfitrión con `nmap` para descubrir los servicios disponibles.
 
-Este puerto también lo usan otros laboratorios: detén el anterior antes de iniciar este. El servicio es intencionadamente vulnerable y se publica en las interfaces de red; úsalo únicamente en una red de confianza o aislada.
+Los laboratorios comparten puertos: detén el anterior antes de iniciar este. El servicio es intencionadamente vulnerable y se publica en las interfaces de red; úsalo únicamente en una red de confianza o aislada.
 
 ### Entregar la flag
 
