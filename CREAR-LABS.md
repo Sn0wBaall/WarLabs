@@ -227,9 +227,9 @@ Un fichero, una línea, con la forma `FLAG{...}`:
 FLAG{Mi_Vector_De_Escalada}
 ```
 
-El core lo lee del repo, así que `warlabs flag <lab>` te la enseña como clave
-de solución. **Ojo:** ese comando es la respuesta del lab. Si vas a proyectar
-el material o compartirlo, no lo pases en directo.
+El core lo lee del repo para validar las entregas. **Ojo:** quien tenga acceso
+al fichero puede leer la solución; no lo proyectes ni lo compartas si quieres
+evitar spoilers.
 
 Ese mismo fichero es contra el que compara `warlabs solve <lab>`, así que es
 también la clave de corrección: quien haga el lab tiene la respuesta a un `cat`

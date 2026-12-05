@@ -69,7 +69,9 @@ WarLabs proporciona una plataforma auto-alojada de laboratorios orientados al ap
 
 ### Nivel Medio
 
-_Sin laboratorios por ahora._
+| # | Laboratorio | Imagen Docker | Técnica principal | Flag |
+|:-:|:-----------|:--------------|:-----------------|:-----|
+| 4 | **lab-04** -- Atlas | `warlabs/atlas-lab` | SQLi + SSH + tarea cron modificable | Sí |
 
 > ¿Quieres añadir uno? La guía completa está en **[CREAR-LABS.md](CREAR-LABS.md)**:
 > cinco ficheros en la carpeta del nivel y ningún `.py` que tocar.
@@ -88,7 +90,6 @@ Van en leetspeak, como las de un CTF: `FLAG{SSH_Br0t3_C4p4b1l1t13s_Pr1v35c}`.
 |---------|:---------|
 | Comando | Qué hace |
 |---------|:---------|
-| `warlabs flag lab-01` | Muestra la flag del lab (clave de solución) |
 | `warlabs check lab-01` | Comprueba la flag **dentro del contenedor en marcha** |
 | `warlabs solve lab-01` | **Entrega** la flag: te dice si has superado el lab |
 | `warlabs progress` | Qué labs has superado |
@@ -115,9 +116,8 @@ Si aciertas, el lab queda anotado como superado en `~/.warlabs_solved.json` y sa
 una barra de progreso. El estado es tuyo, no del repo: cada máquina lleva el suyo.
 En `warlabs list` y `warlabs watch` la columna `✓` marca lo que llevas.
 
-> **Ojo con `warlabs flag`:** es la clave de solución. Si enseñas el material, no
-> la proyectes ni la compartas con quien está resolviendo los labs. Y recuerda que
-> `solve` compara contra esa misma clave: mide tu disciplina, no tu seguridad.
+> Las flags están en el repo para validar las entregas; quien tenga acceso a los
+> archivos puede leerlas. `solve` mide tu disciplina, no impide hacer trampas.
 
 ---
 
@@ -223,7 +223,6 @@ como `warlabs <comando>`:
 | `warlabs logs lab-01 -f` | Sigue los logs en tiempo real |
 | `warlabs shell lab-01` | Abre una shell en el contenedor |
 | `warlabs readme lab-01` | Muestra el README del laboratorio |
-| `warlabs flag lab-01` | Muestra la flag del lab (clave de solución) |
 | `warlabs check lab-01` | Verifica la flag dentro del contenedor |
 | `warlabs solve lab-01 [-f FLAG{...}]` | Entrega la flag y comprueba si has superado el lab |
 | `warlabs progress` | Labs superados, con barra de progreso (`--json` disponible) |

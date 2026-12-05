@@ -211,6 +211,96 @@ class ConfirmDialog(ctk.CTkToplevel):
         self.master.focus_set()
 
 
+class FlagDialog(ctk.CTkToplevel):
+    def __init__(self, parent, lab: Lab, on_result):
+        super().__init__(parent, fg_color=COLORS["surface"])
+        self.lab = lab
+        self.on_result = on_result
+        self.title(f"Entregar flag · {lab.name}")
+        self.resizable(False, False)
+        self.transient(parent)
+        self.protocol("WM_DELETE_WINDOW", self._close)
+        self.bind("<Escape>", lambda e: self._close())
+
+        body = ctk.CTkFrame(self, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=24, pady=22)
+        ctk.CTkLabel(
+            body, text="ENTREGA DE FLAG", font=ctk.CTkFont(family=MONO, size=11, weight="bold"),
+            text_color=COLORS["green"], anchor="w",
+        ).pack(fill="x")
+        ctk.CTkLabel(
+            body, text=f"Entregar flag de {lab.name}",
+            font=ctk.CTkFont(size=20, weight="bold"), text_color=COLORS["text"],
+            anchor="w",
+        ).pack(fill="x", pady=(6, 2))
+        ctk.CTkLabel(
+            body, text="Pega la flag que encontraste en el laboratorio.",
+            font=ctk.CTkFont(size=12), text_color=COLORS["muted"], anchor="w",
+        ).pack(fill="x", pady=(0, 20))
+        ctk.CTkLabel(
+            body, text="Flag", font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=COLORS["text"], anchor="w",
+        ).pack(fill="x", pady=(0, 6))
+        self.entry = ctk.CTkEntry(
+            body, placeholder_text="FLAG{...}", width=380, height=40,
+            font=ctk.CTkFont(family=MONO, size=14),
+            fg_color=COLORS["surface2"], text_color=COLORS["text"],
+            border_color=COLORS["border"], corner_radius=9,
+        )
+        self.entry.pack(fill="x")
+        self.entry.bind("<Return>", lambda e: self._submit())
+        self.feedback = ctk.CTkLabel(
+            body, text="", font=ctk.CTkFont(size=12), text_color=COLORS["red"],
+            anchor="w", justify="left", wraplength=380,
+        )
+        self.feedback.pack(fill="x", pady=(8, 12))
+
+        buttons = ctk.CTkFrame(body, fg_color="transparent")
+        buttons.pack(anchor="e")
+        cancel = ctk.CTkButton(
+            buttons, text="Cancelar", command=self._close, width=100, height=36,
+            fg_color=COLORS["surface2"], hover_color=COLORS["border"],
+            text_color=COLORS["text"], border_color=COLORS["border"],
+            border_width=1, corner_radius=9,
+        )
+        cancel.pack(side="left", padx=(0, 8))
+        submit = ctk.CTkButton(
+            buttons, text="Entregar flag", command=self._submit, width=140, height=36,
+            fg_color=COLORS["green_dim"], hover_color="#255c30",
+            text_color=COLORS["green"], border_color=COLORS["green"],
+            border_width=1, corner_radius=9,
+        )
+        submit.pack(side="left")
+        parent._keyboard_button(cancel)
+        parent._keyboard_button(submit)
+
+        self.update_idletasks()
+        self.geometry(f"+{parent.winfo_rootx() + (parent.winfo_width() - self.winfo_width()) // 2}"
+                      f"+{parent.winfo_rooty() + (parent.winfo_height() - self.winfo_height()) // 2}")
+        self.grab_set()
+        self.entry.focus_set()
+
+    def _submit(self):
+        result = submit_flag(self.lab, self.entry.get())
+        self.on_result(result)
+        if result.accepted and result.saved:
+            self._close()
+            return
+        message = {
+            "empty": "Introduce una flag antes de entregarla.",
+            "wrong": "La flag no coincide. Comprueba lo que copiaste y vuelve a intentarlo.",
+        }.get(result.state, result.detail if not result.accepted else
+              "Flag correcta, pero no se guardó el progreso. Revisa los permisos y vuelve a intentarlo.")
+        self.feedback.configure(text=message)
+        self.entry.configure(border_color=COLORS["red"])
+        self.entry.focus_set()
+
+    def _close(self):
+        self.grab_release()
+        self.destroy()
+        self.master.focus_set()
+
+
 class LabCard(ctk.CTkFrame):
     def __init__(self, parent, lab: Lab, on_select, **kwargs):
         super().__init__(
@@ -964,12 +1054,9 @@ class WarLabsApp(ctk.CTk):
         self._start_worker(self._run_check, lab)
 
     def _submit_flag(self, lab: Lab):
-        dialog = ctk.CTkInputDialog(title="Entregar flag",
-                                    text=f"Introduce la flag de {lab.name}:")
-        answer = dialog.get_input()
-        if answer is None:
-            return
-        result = submit_flag(lab, answer)
+        FlagDialog(self, lab, lambda result: self._show_submit_result(lab, result))
+
+    def _show_submit_result(self, lab: Lab, result):
         if result.accepted and result.saved:
             message = "¡Flag correcta! Progreso guardado."
             self._log(f"[✓] {lab.name}: {message}", tag="ok")

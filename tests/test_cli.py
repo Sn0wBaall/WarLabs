@@ -79,12 +79,13 @@ def test_comando_desconocido_no_crasha():
         cli.main(["comando-que-no-existe"])
 
 
-def test_help_lista_flag_y_check():
+def test_help_lista_check_pero_no_flag():
     text = cli.build_parser().format_help()
     for command in ("list", "info", "start", "stop", "restart", "status",
-                    "logs", "shell", "readme", "flag", "check", "solve",
-                    "progress", "reset", "watch"):
+                     "logs", "shell", "readme", "check", "solve",
+                     "progress", "reset", "watch"):
         assert command in text
+    assert "Muestra la flag del lab" not in text
 
 
 def test_stop_sin_argumento_devuelve_codigo_de_uso(capsys):
@@ -165,12 +166,13 @@ def test_list_nivel_sin_labs_falla(monkeypatch, capsys):
     assert "Ningún lab de nivel" in capsys.readouterr().out
 
 
-# ── flag / check ──────────────────────────────────────────────────────────────
+# ── check ─────────────────────────────────────────────────────────────────────
 
-def test_flag_muestra_la_flag(monkeypatch, capsys):
-    assert cli.main(["flag", "lab-03"]) == cli.EXIT_OK
-    # La flag se lee del lab, no se fija aquí: cambiarla no debe romper el test.
-    assert flag_de("lab-03") in capsys.readouterr().out
+@pytest.mark.parametrize("command", ["flag", "f"])
+def test_comando_para_revelar_flag_no_existe(command):
+    with pytest.raises(SystemExit) as exc:
+        cli.main([command, "lab-03"])
+    assert exc.value.code == cli.EXIT_USAGE
 
 
 def test_check_sin_contenedor_no_supera(monkeypatch, capsys):
@@ -181,7 +183,7 @@ def test_check_sin_contenedor_no_supera(monkeypatch, capsys):
     assert "no está en ejecución" in capsys.readouterr().out
 
 
-def test_check_con_flag_correcta_supera(monkeypatch, capsys):
+def test_check_con_flag_correcta_no_la_revela(monkeypatch, capsys):
     lab = next(l for l in core.discover_labs() if l.name == "lab-03")
 
     def fake_run(cmd, **kwargs):
@@ -194,7 +196,9 @@ def test_check_con_flag_correcta_supera(monkeypatch, capsys):
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     assert cli.main(["check", "lab-03"]) == cli.EXIT_OK
-    assert "Lab superado" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Flag verificada" in out
+    assert lab.flag not in out
 
 
 # ── solve / progress / reset ──────────────────────────────────────────────────
@@ -341,7 +345,8 @@ def test_info_json_no_imprime_readme(monkeypatch, capsys):
     data = json.loads(capsys.readouterr().out)
     assert data["name"] == "lab-01"
     assert data["objetivo"]
-    assert data["flag"].startswith("FLAG{")
+    assert "flag" not in data
+    assert flag_de("lab-01") not in str(data)
     assert "puertos" not in data and "endpoints" not in data
 
 
@@ -612,11 +617,10 @@ def test_repl_lee_las_lineas_y_sale(repl, capsys):
     rama sin rich, así que con rich instalado el bucle pedía entrada sin leerla
     y pintaba el prompt indefinidamente.
     """
-    code, _ = repl(["list Facil", "flag lab-02", "salir"])
+    code, _ = repl(["list Facil", "salir"])
 
     assert code == cli.EXIT_OK
     out = capsys.readouterr().out
-    assert flag_de("lab-02") in out
     assert "laboratorio(s) encontrado(s)" in out
 
 
@@ -671,7 +675,7 @@ def test_repl_entrega_la_flag_escrita(repl, capsys):
 
 def test_repl_muestra_el_progreso(repl, capsys):
     repl([f"solve lab-01 {flag_de('lab-01')}", "progress", "salir"])
-    assert "1/3 labs superados" in capsys.readouterr().out
+    assert f"1/{len(core.discover_labs())} labs superados" in capsys.readouterr().out
 
 
 def test_el_completado_no_reventa_al_montar_el_repl(monkeypatch):
@@ -687,15 +691,22 @@ def test_el_completado_no_reventa_al_montar_el_repl(monkeypatch):
 
     monkeypatch.setattr("readline.get_line_buffer", lambda: "", raising=False)
     monkeypatch.setattr("readline.get_begidx", lambda: 0, raising=False)
-    assert cli._completer([])("fl", 0) == "flag"  # sin argumentos, comandos
+    assert cli._completer([])("fl", 0) is None  # sin argumentos, comandos
 
 
 def test_el_autocompletado_incluye_los_comandos_nuevos():
     completer = cli._completer([])
-    assert completer("fl", 0) == "flag"
+    assert completer("fl", 0) is None
     assert completer("ch", 0) == "check"
     assert completer("so", 0) == "solve"
     assert completer("prog", 0) == "progress"
+
+
+def test_repl_no_revela_flag_con_comando_antiguo(repl, capsys):
+    repl(["flag lab-02", "f lab-02", "salir"])
+    out = capsys.readouterr().out
+    assert out.count("Comando desconocido") == 2
+    assert flag_de("lab-02") not in out
 
 
 def test_info_json_no_imprime_avisos(monkeypatch, capsys):

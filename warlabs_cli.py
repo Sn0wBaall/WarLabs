@@ -449,7 +449,6 @@ def cmd_info(args) -> int:
             "flags_extra": lab.extra_args,
             "descripcion": lab.desc,
             "objetivo": lab.objective,
-            "flag": lab.flag,
             "readme": str(lab.readme) if lab.readme else None,
         }, ensure_ascii=False, indent=2))
         return EXIT_OK
@@ -675,26 +674,6 @@ def cmd_readme(args) -> int:
     return EXIT_OK
 
 
-def cmd_flag(args) -> int:
-    """Muestra la flag del lab (clave de solución)."""
-    labs = discover_labs()
-    lab = _lab_or_exit(labs, args.lab)
-    if lab is None:
-        return EXIT_ERR
-
-    if not lab.flag:
-        print_warn(f"{lab.name} no tiene flag definida (falta content/flag.txt).")
-        return EXIT_ERR
-
-    if RICH:
-        console.print(Panel(f"[bold yellow]{lab.flag}[/bold yellow]",
-                            title=f"[dim]Flag de {lab.name}[/dim]",
-                            border_style="yellow", padding=(0, 2)))
-    else:
-        print(f"\n  {c(lab.flag, C.YELLOW)}\n")
-    return EXIT_OK
-
-
 def cmd_check(args) -> int:
     """Comprueba si la flag del lab se puede leer dentro del contenedor."""
     labs = discover_labs()
@@ -704,8 +683,7 @@ def cmd_check(args) -> int:
 
     result = check_flag(lab)
     if result.solved:
-        detail = c(result.detail, C.CYAN) if not RICH else f"[cyan]{result.detail}[/cyan]"
-        print_ok(f"¡Lab superado! Flag en /root/flag.txt: {detail}")
+        print_ok(f"Flag verificada dentro del contenedor ({FLAG_PATH}).")
         return EXIT_OK
 
     messages = {
@@ -1046,7 +1024,7 @@ def _completer(labs: list[Lab]):
     # la tupla y reventaría con AttributeError al montar el REPL.
     commands = " ".join((
         "list ls", "info i", "start up run", "stop down", "restart re",
-        "status st", "logs", "shell sh exec", "readme r", "flag",
+        "status st", "logs", "shell sh exec", "readme r",
         "check", "solve s submit", "progress pr", "reset rs",
         "watch w", "clear cls", "help h ?", "exit quit q",
     )).split()
@@ -1120,8 +1098,6 @@ def interactive_mode() -> int:
             cmd_status(SimpleNamespace(json=False))
         elif cmd in ("readme", "r") and arg:
             cmd_readme(SimpleNamespace(lab=arg))
-        elif cmd in ("flag", "f") and arg:
-            cmd_flag(SimpleNamespace(lab=arg))
         elif cmd in ("check", "verify") and arg:
             cmd_check(SimpleNamespace(lab=arg))
         elif cmd in ("solve", "submit", "s") and arg:
@@ -1163,7 +1139,6 @@ def _print_help():
         ("logs <lab> [-f]",   "Muestra los logs del contenedor"),
         ("shell <lab>",       "Abre una shell dentro del contenedor"),
         ("readme <lab>",      "Muestra el README de un lab"),
-        ("flag <lab>",        "Muestra la flag del lab (solución)"),
         ("check <lab>",       "Verifica la flag dentro del contenedor"),
         ("solve <lab> [flag]", "Entrega la flag: te dice si has superado el lab"),
         ("progress",          "Muestra los labs superados"),
@@ -1208,7 +1183,6 @@ Ejemplos:
   warlabs restart lab-01         Reconstruye y reinicia lab-01
   warlabs logs lab-01 -f         Sigue los logs en tiempo real
   warlabs shell lab-02           Abre bash dentro del contenedor
-  warlabs flag lab-01            Muestra la flag del lab
   warlabs check lab-01           Verifica la flag en el contenedor
   warlabs solve lab-01           Entrega la flag (te la pide)
   warlabs solve lab-01 -f FLAG{...}   Entrega la flag directamente
@@ -1257,9 +1231,6 @@ Ejemplos:
     p_restart.add_argument("lab", help="Nombre o número del lab")
     p_restart.add_argument("-v", "--verbose", action="store_true", help="Muestra la salida completa de Docker")
 
-    p_flag = sub.add_parser("flag", aliases=["f"], help="Muestra la flag del lab")
-    p_flag.add_argument("lab", help="Nombre o número del lab")
-
     p_check = sub.add_parser("check", aliases=["verify"], help="Verifica la flag en el contenedor")
     p_check.add_argument("lab", help="Nombre o número del lab")
 
@@ -1299,7 +1270,6 @@ def main(argv: list[str] | None = None) -> int:
         "shell": cmd_shell, "sh": cmd_shell, "exec": cmd_shell,
         "readme": cmd_readme, "r": cmd_readme,
         "restart": cmd_restart, "re": cmd_restart,
-        "flag": cmd_flag, "f": cmd_flag,
         "check": cmd_check, "verify": cmd_check,
         "solve": cmd_submit, "submit": cmd_submit,
         "progress": cmd_progress, "pr": cmd_progress,
